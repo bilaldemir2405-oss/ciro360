@@ -1,0 +1,70 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import { Trash2, Download, Building2, Smartphone, Wallet, CreditCard } from 'lucide-react';
+import './style.css';
+
+function App(){
+  const [items,setItems]=useState([]);
+  const [filter,setFilter]=useState('tum');
+  const [search,setSearch]=useState('');
+  const [setup,setSetup]=useState(false);
+  const [business,setBusiness]=useState({name:'',currency:'₺'});
+  const [form,setForm]=useState({date:new Date().toISOString().slice(0,10),desc:'',type:'gelir',amount:'',category:'Genel',method:'Nakit'});
+
+  useEffect(()=>{
+    const savedItems=localStorage.getItem('ciro360-items');
+    const savedBusiness=localStorage.getItem('ciro360-business');
+    if(savedItems) setItems(JSON.parse(savedItems));
+    if(savedBusiness){ setBusiness(JSON.parse(savedBusiness)); setSetup(true); }
+  },[]);
+  useEffect(()=>{ localStorage.setItem('ciro360-items', JSON.stringify(items)); },[items]);
+  useEffect(()=>{ if(setup) localStorage.setItem('ciro360-business', JSON.stringify(business)); },[business,setup]);
+
+  const addItem=()=>{
+    if(!form.desc.trim() || !form.amount) return;
+    setItems([{...form,id:Date.now(),amount:Number(form.amount)},...items]);
+    setForm({date:new Date().toISOString().slice(0,10),desc:'',type:'gelir',amount:'',category:'Genel',method:'Nakit'});
+  };
+  const deleteItem=(id)=>setItems(items.filter(item=>item.id!==id));
+
+  const totals=useMemo(()=>{
+    const gelir=items.filter(i=>i.type==='gelir').reduce((a,b)=>a+b.amount,0);
+    const gider=items.filter(i=>i.type==='gider').reduce((a,b)=>a+b.amount,0);
+    const nakit=items.filter(i=>i.type==='gelir'&&i.method==='Nakit').reduce((a,b)=>a+b.amount,0);
+    const kart=items.filter(i=>i.type==='gelir'&&i.method==='Kart').reduce((a,b)=>a+b.amount,0);
+    return {gelir,gider,bakiye:gelir-gider,nakit,kart};
+  },[items]);
+  const monthly=useMemo(()=>{
+    const map={};
+    items.forEach(i=>{ const key=(i.date||'Tarihsiz').slice(0,7); map[key]=(map[key]||0)+(i.type==='gelir'?i.amount:-i.amount); });
+    return Object.entries(map).map(([ay,bakiye])=>({ay,bakiye}));
+  },[items]);
+  const shown=items.filter(i=>(filter==='tum'||i.type===filter) && `${i.desc} ${i.category} ${i.method}`.toLowerCase().includes(search.toLowerCase()));
+  const exportData=()=>{
+    const blob=new Blob([JSON.stringify({business,items},null,2)],{type:'application/json'});
+    const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download='ciro360-rapor.json'; link.click();
+  };
+  const money=(v)=>`${Number(v||0).toLocaleString('tr-TR')} ${business.currency}`;
+
+  if(!setup){
+    return <main className="setup-page"><section className="setup-card">
+      <div className="brand-icon"><Building2 /></div><h1>Ciro360</h1><p>Restoranlar için sade gelir-gider ve kasa takip uygulaması.</p>
+      <input placeholder="Restoran / İşletme adı" value={business.name} onChange={e=>setBusiness({...business,name:e.target.value})}/>
+      <select value={business.currency} onChange={e=>setBusiness({...business,currency:e.target.value})}><option value="₺">Türk Lirası ₺</option><option value="$">Dolar $</option><option value="€">Euro €</option></select>
+      <button onClick={()=>business.name.trim()&&setSetup(true)}>Başla</button>
+      <small><Smartphone size={14}/> iPhone’da Safari üzerinden Ana Ekrana eklenebilir.</small>
+    </section></main>
+  }
+
+  return <main className="app-page"><div className="container">
+    <header><div><h1>Ciro360</h1><p>{business.name} Finans Paneli</p></div><div className="header-actions"><button className="ghost" onClick={()=>setSetup(false)}>İşletme Ayarı</button><button onClick={exportData}><Download size={16}/> Rapor Al</button></div></header>
+    <section className="stats"><Card title="Toplam Gelir" value={money(totals.gelir)}/><Card title="Toplam Gider" value={money(totals.gider)}/><Card title="Net Kasa" value={money(totals.bakiye)}/><Card icon={<Wallet size={16}/>} title="Nakit Gelir" value={money(totals.nakit)}/><Card icon={<CreditCard size={16}/>} title="Kart Gelir" value={money(totals.kart)}/></section>
+    <section className="panel form-grid"><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/><input placeholder="Açıklama" value={form.desc} onChange={e=>setForm({...form,desc:e.target.value})}/><select value={form.type} onChange={e=>setForm({...form,type:e.target.value})}><option value="gelir">Gelir</option><option value="gider">Gider</option></select><select value={form.method} onChange={e=>setForm({...form,method:e.target.value})}><option>Nakit</option><option>Kart</option><option>Banka</option></select><input type="number" placeholder="Tutar" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/><input placeholder="Kategori" value={form.category} onChange={e=>setForm({...form,category:e.target.value})}/><input placeholder="Ara..." value={search} onChange={e=>setSearch(e.target.value)}/><button onClick={addItem}>Ekle</button></section>
+    <nav className="filters"><button className={filter==='tum'?'active':''} onClick={()=>setFilter('tum')}>Tümü</button><button className={filter==='gelir'?'active':''} onClick={()=>setFilter('gelir')}>Gelir</button><button className={filter==='gider'?'active':''} onClick={()=>setFilter('gider')}>Gider</button></nav>
+    <section className="panel list">{shown.length===0&&<p className="empty">Henüz kayıt yok.</p>}{shown.map(i=><article key={i.id} className="row"><div><strong>{i.desc}</strong><span>{i.date||'-'} • {i.type} • {i.method} • {i.category}</span></div><div className="amount"><b>{money(i.amount)}</b><button className="icon" onClick={()=>deleteItem(i.id)}><Trash2 size={16}/></button></div></article>)}</section>
+    <section className="panel"><h2>Aylık Net Durum</h2><div className="chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={monthly}><XAxis dataKey="ay"/><YAxis/><Tooltip/><Bar dataKey="bakiye"/></BarChart></ResponsiveContainer></div>{monthly.map(m=><div key={m.ay} className="month"><span>{m.ay}</span><b>{money(m.bakiye)}</b></div>)}</section>
+  </div></main>
+}
+function Card({title,value,icon}){return <article className="stat"><span>{icon}{title}</span><strong>{value}</strong></article>}
+createRoot(document.getElementById('root')).render(<App />);
